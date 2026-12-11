@@ -1,0 +1,76 @@
+name: CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build-and-tier1:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    container:
+      image: ros:jazzy-ros-base
+
+    env:
+      DEBIAN_FRONTEND: noninteractive
+      TURTLEBOT3_MODEL: waffle
+      RMW_IMPLEMENTATION: rmw_cyclonedds_cpp
+      BERTH_LAUNCH_LOG: log/tier1_launch.log
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install ROS 2 and math dependencies
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends \
+            build-essential \
+            cmake \
+            libeigen3-dev \
+            procps \
+            python3-colcon-common-extensions \
+            ros-jazzy-ament-cmake-gtest \
+            ros-jazzy-behaviortree-cpp \
+            ros-jazzy-nav2-bringup \
+            ros-jazzy-nav2-loopback-sim \
+            ros-jazzy-nav2-simple-commander \
+            ros-jazzy-navigation2 \
+            ros-jazzy-osqp-vendor \
+            ros-jazzy-rmw-cyclonedds-cpp \
+            ros-jazzy-robot-state-publisher \
+            ros-jazzy-tf2-geometry-msgs \
+            ros-jazzy-turtlebot3-description
+          rm -rf /var/lib/apt/lists/*
+
+      - name: Build workspace
+        shell: bash
+        run: |
+          source /opt/ros/jazzy/setup.bash
+          colcon build --cmake-args -DCMAKE_BUILD_TYPE=Release
+
+      - name: Run GTest unit tests
+        shell: bash
+        run: |
+          source /opt/ros/jazzy/setup.bash
+          source install/setup.bash
+          colcon test --packages-select berth_ekf berth_mpc \
+            --return-code-on-test-failure \
+            --event-handlers console_direct+
+          colcon test-result --verbose
+
+      - name: Run Tier-1 loopback regression suite
+        shell: bash
+        run: |
+          chmod +x scripts/run_tier1.sh scripts/tier1_suite.py
+          ./scripts/run_tier1.sh
+
+      - name: Upload launch log on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tier1-launch-log
+          path: log/tier1_launch.log
+          if-no-files-found: ignore
