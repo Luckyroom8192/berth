@@ -1,0 +1,36 @@
+<root BTCPP_format="4" main_tree_to_execute="MainTree">
+  <BehaviorTree ID="MainTree">
+    <Fallback name="RootWithFault">
+      <RecoveryNode number_of_retries="2" name="NavigateWithWatchdog">
+        <ReactiveSequence name="GuardedNavigation">
+          <CovarianceOk topic="/ekf/odom" max_pos_trace="0.5" max_yaw_var="0.25"/>
+          <PipelineSequence name="NavigateWithReplanning">
+            <RateController hz="1.0">
+              <ComputePathToPose goal="{goal}" path="{path}" planner_id="GridBased"/>
+            </RateController>
+            <FollowPath path="{path}" controller_id="FollowPath"/>
+          </PipelineSequence>
+        </ReactiveSequence>
+        <Sequence name="RelocalizationRecovery">
+          <EmitFault code="1" message="High localization covariance; halting motion"/>
+          <HaltRobot/>
+          <EmitFault code="2" message="Starting bounded re-localization spin"/>
+          <Spin spin_dist="1.57"/>
+          <Wait wait_duration="1.0"/>
+          <Fallback name="CheckRelocalized">
+            <Sequence name="Recovered">
+              <CovarianceOk topic="/ekf/odom" max_pos_trace="0.5" max_yaw_var="0.25"/>
+              <EmitFault code="3" message="Re-localization succeeded"/>
+            </Sequence>
+            <AlwaysSuccess/>
+          </Fallback>
+        </Sequence>
+      </RecoveryNode>
+      <Sequence name="AbortWithFault">
+        <HaltRobot/>
+        <EmitFault code="4" message="Re-localization failed after max retries"/>
+        <AlwaysFailure/>
+      </Sequence>
+    </Fallback>
+  </BehaviorTree>
+</root>

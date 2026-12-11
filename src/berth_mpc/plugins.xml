@@ -1,0 +1,7 @@
+<library path="berth_mpc_controller">
+  <class name="berth_mpc/MpcController"
+         type="berth::mpc::MpcController"
+         base_class_type="nav2_core::Controller">
+    <description>Kinematic LTV-MPC controller with precision docking mode.</description>
+  </class>
+</library>
