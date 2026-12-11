@@ -55,6 +55,8 @@ class MpcController : public nav2_core::Controller {
   double dock_trigger_dist_ = 0.8;
   double speed_limit_v_ = 0.26;
   bool docking_ = false;
+  Pose2D last_goal_{};
+  bool has_goal_ = false;
 };
 
 }  // namespace berth::mpc

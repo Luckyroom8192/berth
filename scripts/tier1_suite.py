@@ -18,6 +18,8 @@ from rclpy.time import Time
 from sensor_msgs.msg import LaserScan
 from std_msgs.msg import Bool, UInt64
 from tf2_ros import Buffer, TransformException, TransformListener
+from lifecycle_msgs.msg import State
+from lifecycle_msgs.srv import GetState
 
 
 def wrap_angle(rad: float) -> float:
@@ -141,6 +143,31 @@ class Harness:
         except TransformException:
             return None
 
+    def _wait_active(self, node_name: str, timeout: float = 30.0):
+        client = self.nav.create_client(GetState, f"/{node_name}/get_state")
+        deadline = time.monotonic() + timeout
+        last_state = "service unavailable"
+        try:
+            while time.monotonic() < deadline:
+                if not client.service_is_ready():
+                    rclpy.spin_once(self.nav, timeout_sec=0.2)
+                    continue
+                future = client.call_async(GetState.Request())
+                req_end = min(deadline, time.monotonic() + 2.0)
+                while not future.done() and time.monotonic() < req_end:
+                    rclpy.spin_once(self.nav, timeout_sec=0.05)
+                if future.done() and future.result() is not None:
+                    st = future.result().current_state
+                    last_state = st.label
+                    if st.id == State.PRIMARY_STATE_ACTIVE:
+                        return
+                self.spin_for(0.25)
+            raise RuntimeError(
+                f"Timed out waiting for /{node_name} to activate (last state: {last_state})"
+            )
+        finally:
+            self.nav.destroy_client(client)
+
     def wait_ready(self):
         deadline = time.monotonic() + 25.0
         while (
@@ -150,9 +177,18 @@ class Harness:
             if time.monotonic() > deadline:
                 raise RuntimeError("Timed out waiting for /clock or /initialpose")
             rclpy.spin_once(self.nav, timeout_sec=0.1)
-        self.ekf_pub.publish(make_cov_odom(self.now_msg(), 0.02, 0.02, 0.01))
-        self.nav.setInitialPose(make_pose(self.now_msg(), 2.0, 3.0, 0.0))
-        self.nav.waitUntilNav2Active(localizer="map_server")
+
+        tf_deadline = time.monotonic() + 15.0
+        while self.robot_pose() is None:
+            if time.monotonic() > tf_deadline:
+                raise RuntimeError("Timed out waiting for map -> base_footprint TF")
+            self.ekf_pub.publish(make_cov_odom(self.now_msg(), 0.02, 0.02, 0.01))
+            self.nav.setInitialPose(make_pose(self.now_msg(), 2.0, 3.0, 0.0))
+            self.spin_for(0.5)
+
+        for node_name in ("map_server", "controller_server", "planner_server", "bt_navigator"):
+            self._wait_active(node_name, timeout=30.0)
+        print("Nav2 active.", flush=True)
 
     def reset_to(self, start: tuple[float, float, float]):
         sx, sy, syaw = start

@@ -55,7 +55,8 @@ SolveResult KinematicMpc::solve(
     return {};
   }
 
-  const int n_vars = 3 * (N + 1) + 2 * N;
+  const int sIdx = 3 * (N + 1) + 2 * N;
+  const int n_vars = sIdx + (docking ? 1 : 0);
   const auto xIdx = [](int k) { return 3 * k; };
   const auto uIdx = [N](int k) { return 3 * (N + 1) + 2 * k; };
 
@@ -81,6 +82,11 @@ SolveResult KinematicMpc::solve(
     setDiagP(uIdx(k) + 1, cfg_.r_omega);
     q[uIdx(k) + 0] = -cfg_.r_v * ref[k].v;
     q[uIdx(k) + 1] = -cfg_.r_omega * ref[k].omega;
+  }
+
+  if (docking) {
+    setDiagP(sIdx, 5000.0);
+    q[sIdx] = 500.0;
   }
 
   // Linear constraints: l <= A z <= u
@@ -168,11 +174,16 @@ SolveResult KinematicMpc::solve(
     }
   }
 
-  // 5. Hard longitudinal overshoot cap during docking
+// 5. Softened longitudinal overshoot cap at dock stop points (s >= 0)
   if (docking) {
+    const c_int rs = pushBounds(0.0, OSQP_INFTY);
+    addA(rs, sIdx, 1.0);
     for (int k = 1; k <= N; ++k) {
-      const c_int r = pushBounds(-OSQP_INFTY, cfg_.dock_max_overshoot);
-      addA(r, xIdx(k) + 0, 1.0);
+      if (std::abs(ref[k].v) < 1e-4) {
+        const c_int r = pushBounds(-OSQP_INFTY, cfg_.dock_max_overshoot);
+        addA(r, xIdx(k) + 0, 1.0);
+        addA(r, sIdx, -1.0);
+      }
     }
   }
 

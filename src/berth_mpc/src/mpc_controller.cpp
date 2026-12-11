@@ -44,7 +44,8 @@ std::vector<RefPoint> buildRefHorizon(
     int horizon,
     double dt,
     double v_target,
-    double omega_max) {
+    double omega_max,
+    double stop_backoff = 0.0) {
   const auto& poses = plan.poses;
   const std::size_t n = poses.size();
 
@@ -78,8 +79,9 @@ std::vector<RefPoint> buildRefHorizon(
       s0 += std::clamp((rx * sx + ry * sy) / len, 0.0, len);
     }
   }
-
+  const double s_end = std::max(0.0, arc.back() - stop_backoff);
   auto sampleXY = [&](double s) -> std::pair<double, double> {
+    s = std::min(s, s_end);
     if (s >= arc.back() || n == 1) {
       return {poses.back().pose.position.x, poses.back().pose.position.y};
     }
@@ -115,6 +117,7 @@ std::vector<RefPoint> buildRefHorizon(
     }
   }
   ref[horizon].yaw = (ref[horizon - 1].v > 1e-4) ? ref[horizon - 1].yaw : goal_yaw;
+  ref[horizon].v = ref[horizon - 1].v;
 
   for (int k = 0; k < horizon; ++k) {
     ref[k].omega = std::clamp(wrapAngle(ref[k + 1].yaw - ref[k].yaw) / dt,
@@ -161,15 +164,27 @@ void MpcController::activate() {
   docking_pub_->on_activate();
   prev_cmd_ = {};
   docking_ = false;
+  has_goal_ = false;
 }
 
 void MpcController::deactivate() {
   docking_pub_->on_deactivate();
   prev_cmd_ = {};
   docking_ = false;
+  has_goal_ = false;
 }
 
 void MpcController::setPlan(const nav_msgs::msg::Path& path) {
+  if (!path.poses.empty()) {
+    const auto& gp = path.poses.back().pose;
+    const Pose2D new_goal{gp.position.x, gp.position.y, extractYaw(gp.orientation)};
+    if (!has_goal_ || std::hypot(new_goal.x - last_goal_.x, new_goal.y - last_goal_.y) > 0.15) {
+      docking_ = false;
+      prev_cmd_ = {};
+      last_goal_ = new_goal;
+      has_goal_ = true;
+    }
+  }
   global_plan_ = path;
 }
 
@@ -237,15 +252,27 @@ geometry_msgs::msg::TwistStamped MpcController::computeVelocityCommands(
   dock_msg.data = docking_;
   docking_pub_->publish(dock_msg);
 
+  const Eigen::Vector3d e_goal = toLocalError(current, goal);
+  const bool in_dock_xy =
+      e_goal(0) >= -cfg.dock_max_undershoot &&
+      e_goal(0) <= cfg.dock_max_overshoot &&
+      std::abs(e_goal(1)) <= cfg.dock_lateral_tol;
+
   Control cmd{};
-  if (docking_ && mpc_.isDockReached(current, goal)) {
-    cmd = {};
+  if (docking_ && in_dock_xy) {
+    if (std::abs(e_goal(2)) > cfg.dock_yaw_tol) {
+      const double target_w = std::clamp(-2.0 * e_goal(2), -cfg.omega_max, cfg.omega_max);
+      cmd = rampToward(prev_cmd_, {0.0, target_w}, cfg);
+    }
   } else {
     const double v_target = docking_ ? cfg.dock_v_max : std::min(cfg.v_max, speed_limit_v_);
-    const auto ref = buildRefHorizon(global_plan_, current, cfg.horizon, cfg.dt, v_target, cfg.omega_max);
+    const double backoff =
+        docking_ ? std::max(0.0, 0.5 * (cfg.dock_max_undershoot - cfg.dock_max_overshoot)) : 0.0;
+    const auto ref = buildRefHorizon(
+        global_plan_, current, cfg.horizon, cfg.dt, v_target, cfg.omega_max, backoff);
     const double heading_err = wrapAngle(ref[0].yaw - current.yaw);
 
-    if (!docking_ && std::abs(heading_err) > 0.7 && dist_to_goal > cfg.dock_max_undershoot) {
+    if (std::abs(heading_err) > 0.7 && dist_to_goal > cfg.dock_max_undershoot) {
       const double target_w = std::clamp(2.0 * heading_err, -cfg.omega_max, cfg.omega_max);
       cmd = rampToward(prev_cmd_, {0.0, target_w}, cfg);
     } else if (const auto res = mpc_.solve(current, prev_cmd_, ref, docking_); res.solved) {
