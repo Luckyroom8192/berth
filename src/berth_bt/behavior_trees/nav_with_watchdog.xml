@@ -19,7 +19,7 @@
           <Wait wait_duration="1.0"/>
           <Fallback name="CheckRelocalized">
             <Sequence name="Recovered">
-              <CovarianceOk topic="/ekf/odom" max_pos_trace="0.5" max_yaw_var="0.25"/>
+              <CovarianceOk topic="/ekf/odom" max_pos_trace="0.5" max_yaw_var="0.25" require_msg="true"/>
               <EmitFault code="3" message="Re-localization succeeded"/>
             </Sequence>
             <AlwaysSuccess/>
