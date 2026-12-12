@@ -270,9 +270,13 @@ geometry_msgs::msg::TwistStamped MpcController::computeVelocityCommands(
         docking_ ? std::max(0.0, 0.5 * (cfg.dock_max_undershoot - cfg.dock_max_overshoot)) : 0.0;
     const auto ref = buildRefHorizon(
         global_plan_, current, cfg.horizon, cfg.dt, v_target, cfg.omega_max, backoff);
-    const double heading_err = wrapAngle(ref[0].yaw - current.yaw);
+    const std::size_t look_idx = static_cast<std::size_t>(std::min(5, cfg.horizon));
+    const double tdx = ref[look_idx].x - ref[0].x;
+    const double tdy = ref[look_idx].y - ref[0].y;
+    const double path_yaw = (std::hypot(tdx, tdy) > 0.03) ? std::atan2(tdy, tdx) : ref[0].yaw;
+    const double heading_err = wrapAngle(path_yaw - current.yaw);
 
-    if (std::abs(heading_err) > 0.7 && dist_to_goal > cfg.dock_max_undershoot) {
+    if (ref[0].v > 1e-4 && std::abs(heading_err) > 0.7 && dist_to_goal > 0.15) {
       const double target_w = std::clamp(2.0 * heading_err, -cfg.omega_max, cfg.omega_max);
       cmd = rampToward(prev_cmd_, {0.0, target_w}, cfg);
     } else if (const auto res = mpc_.solve(current, prev_cmd_, ref, docking_); res.solved) {
