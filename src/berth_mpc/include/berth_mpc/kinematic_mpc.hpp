@@ -56,7 +56,7 @@ struct MpcConfig {
   double q_yaw = 3.0;
   double dock_q_x = 30.0;
   double dock_q_y = 60.0;
-  double dock_q_yaw = 15.0;
+  double dock_q_yaw = 4.0;
   double terminal_scale = 5.0;
   double r_v = 1.0;
   double r_omega = 0.2;
