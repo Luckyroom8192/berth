@@ -1,0 +1,101 @@
+{
+  "configById": {
+    "3D!scene": {
+      "followTf": "base_footprint",
+      "topics": {
+        "/map": { "visible": true },
+        "/scan": { "visible": true, "pointSize": 4 },
+        "/plan": { "visible": true },
+        "/ground_truth/odom": { "visible": true },
+        "/ekf/odom": { "visible": true },
+        "/odom_raw_map": { "visible": true }
+      }
+    },
+    "Plot!pos": {
+      "title": "X Position: Ground Truth vs EKF vs Drifted Odom",
+      "isSynced": true,
+      "showLegend": true,
+      "showXAxisLabels": true,
+      "showYAxisLabels": true,
+      "xAxisVal": "timestamp",
+      "paths": [
+        {
+          "value": "/ground_truth/odom.pose.pose.position.x",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "label": "gt_x",
+          "color": "#4e98e2"
+        },
+        {
+          "value": "/ekf/odom.pose.pose.position.x",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "label": "ekf_x",
+          "color": "#2ecc71"
+        },
+        {
+          "value": "/odom_raw_map.pose.pose.position.x",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "label": "raw_x",
+          "color": "#e74c3c"
+        }
+      ]
+    },
+    "Plot!diag": {
+      "title": "EKF Variance & Rejected Pose Spikes",
+      "isSynced": true,
+      "showLegend": true,
+      "showXAxisLabels": true,
+      "showYAxisLabels": true,
+      "xAxisVal": "timestamp",
+      "paths": [
+        {
+          "value": "/ekf/odom.pose.covariance[0]",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "label": "var_x",
+          "color": "#f39c12"
+        },
+        {
+          "value": "/ekf/odom.pose.covariance[7]",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "label": "var_y",
+          "color": "#9b59b6"
+        },
+        {
+          "value": "/ekf/rejected_poses.data",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "label": "rejected_poses",
+          "color": "#e74c3c"
+        }
+      ]
+    },
+    "RawMessages!faults": {
+      "topicPath": "/berth/faults"
+    }
+  },
+  "globalVariables": {},
+  "userNodes": {},
+  "playbackConfig": {
+    "speed": 1.0
+  },
+  "layout": {
+    "first": "3D!scene",
+    "second": {
+      "first": "Plot!pos",
+      "second": {
+        "first": "Plot!diag",
+        "second": "RawMessages!faults",
+        "direction": "column",
+        "splitPercentage": 65
+      },
+      "direction": "column",
+      "splitPercentage": 45
+    },
+    "direction": "row",
+    "splitPercentage": 55
+  }
+}
