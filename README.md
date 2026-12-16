@@ -1,10 +1,9 @@
 # berth
 
-[![CI](https://github.com/<YOUR_USER>/<YOUR_REPO>/actions/workflows/ci.yml/badge.svg?branch=berth_ga)](https://github.com/<YOUR_USER>/<YOUR_REPO>/actions/workflows/ci.yml)
+[![CI](https://github.com/Luckyroom8192/berth/actions/workflows/ci.yml/badge.svg?branch=berth_ga)](https://github.com/<Luckyroom8192/berth>/actions/workflows/ci.yml)
 
 Differential-drive autonomy stack built in **C++20** on **ROS 2 Jazzy** and **Nav2**, pairing pure Eigen estimation and OSQP-based LTV-MPC control libraries with BehaviorTree.CPP v4 fault recovery and a two-tier headless simulation pipeline.
 
-<!-- Replace with a recorded Lichtblick replay of artifacts/bags/gz_slip_drift_spikes -->
 ![Lichtblick replay under slip, IMU drift, and rejected pose jumps](https://github.com/Luckyroom8192/berth/blob/ga_berth/docs/gz_slip_drift_spikes.gif)
 
 ## Architecture
