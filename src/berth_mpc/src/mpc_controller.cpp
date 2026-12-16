@@ -265,7 +265,11 @@ geometry_msgs::msg::TwistStamped MpcController::computeVelocityCommands(
       cmd = rampToward(prev_cmd_, {0.0, target_w}, cfg);
     }
   } else {
-    const double v_target = docking_ ? cfg.dock_v_max : std::min(cfg.v_max, speed_limit_v_);
+    double v_target = std::min(cfg.v_max, speed_limit_v_);
+    if (docking_) {
+      const double scale = std::clamp(dist_to_goal / 0.25, 0.0, 1.0);
+      v_target = std::max(0.03, cfg.dock_v_max * scale);
+    }
     const double backoff =
         docking_ ? std::max(0.0, 0.5 * (cfg.dock_max_undershoot - cfg.dock_max_overshoot)) : 0.0;
     const auto ref = buildRefHorizon(
