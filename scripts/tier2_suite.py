@@ -18,7 +18,7 @@ CLEANUP_PATTERN = (
     "[g]z sim|[p]arameter_bridge|[s]ensor_fault_node|[e]kf_node|[m]ap_server|"
     "[c]ontroller_server|[p]lanner_server|[b]t_navigator|[b]ehavior_server|"
     "[s]moother_server|[r]oute_server|[v]elocity_smoother|[c]ollision_monitor|"
-    "[w]aypoint_follower|[o]pennav_docking|[l]ifecycle_manager|[r]obot_state_publisher"
+    "[w]aypoint_follower|[o]pennav_docking|[l]ifecycle_manager|[r]obot_state_publisher|[a]mcl"
 )
 BAG_TOPICS = [
     "/clock",
@@ -37,6 +37,7 @@ BAG_TOPICS = [
     "/ground_truth/odom",
     "/berth_mpc/docking",
     "/berth/faults",
+    "/amcl_pose"
 ]
 
 
@@ -117,6 +118,7 @@ def run_worker(sc: GzScenario, keep_bags: bool, max_rmse_override: Optional[floa
     from nav2_simple_commander.robot_navigator import BasicNavigator, TaskResult
     from nav_msgs.msg import Odometry
     import rclpy
+    from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
     from std_msgs.msg import Bool, UInt64
 
     LOG_DIR.mkdir(parents=True, exist_ok=True)
@@ -167,6 +169,7 @@ def run_worker(sc: GzScenario, keep_bags: bool, max_rmse_override: Optional[floa
             "ekf_sq": [],
             "raw_sq": [],
             "max_lon": -1e9,
+            "amcl_count": 0,
         }
 
         def on_gt(msg: Odometry) -> None:
@@ -199,6 +202,17 @@ def run_worker(sc: GzScenario, keep_bags: bool, max_rmse_override: Optional[floa
         nav.create_subscription(
             Bool, "/berth_mpc/docking", lambda m: state.__setitem__("dock", state["dock"] or bool(m.data)), 10
         )
+        amcl_qos = QoSProfile(
+            depth=10,
+            reliability=ReliabilityPolicy.RELIABLE,
+            durability=DurabilityPolicy.TRANSIENT_LOCAL,
+        )
+        nav.create_subscription(
+            PoseWithCovarianceStamped,
+            "/amcl_pose",
+            lambda _m: state.__setitem__("amcl_count", state["amcl_count"] + 1),
+            amcl_qos,
+        )
 
         def sim_sec() -> float:
             return nav.get_clock().now().nanoseconds * 1e-9
@@ -228,7 +242,7 @@ def run_worker(sc: GzScenario, keep_bags: bool, max_rmse_override: Optional[floa
             while time.monotonic() < end and state["ekf"] is None:
                 rclpy.spin_once(nav, timeout_sec=0.05)
 
-        for node_name in ("map_server", "controller_server", "planner_server", "bt_navigator"):
+        for node_name in ("map_server", "amcl", "controller_server", "planner_server", "bt_navigator"):
             client = nav.create_client(GetState, f"/{node_name}/get_state")
             node_deadline = time.monotonic() + 45.0
             last = "unavailable"
@@ -302,11 +316,13 @@ def run_worker(sc: GzScenario, keep_bags: bool, max_rmse_override: Optional[floa
             and (not sc.beat_raw or ekf_rmse < raw_rmse)
             and state["rejected"] >= sc.min_rejected
             and (not sc.check_dock or (state["dock"] and state["max_lon"] <= sc.max_overshoot))
+            and state["amcl_count"] > 0
         )
         info = (
             f"{'TIMEOUT' if timed_out else result.name} sim={sim_elapsed:.1f}s "
             f"gt_err={err:.3f}m ekf_rmse={ekf_rmse:.3f}m raw_rmse={raw_rmse:.3f}m "
-            f"rej={state['rejected']}"
+            f"rej={state['rejected']} "
+            f"amcl={state['amcl_count']}"
         )
         if sc.check_dock:
             info += f" overshoot={state['max_lon']:+.3f}m dock={state['dock']}"

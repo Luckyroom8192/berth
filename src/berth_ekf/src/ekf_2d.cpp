@@ -5,7 +5,7 @@
 namespace berth::ekf {
 
 Ekf2D::Ekf2D(double pose_gate_sq) : pose_gate_sq_(pose_gate_sq) {
-  q_diag_ << 1e-3, 1e-3, 1e-3, 5e-2, 5e-2;
+  q_diag_ << 4e-2, 4e-2, 5e-3, 5e-2, 5e-2;
 }
 
 void Ekf2D::reset(const Vec5& x0, const Mat5& P0) {

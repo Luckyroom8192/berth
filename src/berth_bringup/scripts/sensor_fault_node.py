@@ -7,6 +7,7 @@ from geometry_msgs.msg import PoseWithCovarianceStamped, TransformStamped
 from nav_msgs.msg import Odometry
 import rclpy
 from rclpy.node import Node
+from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
 from sensor_msgs.msg import Imu
 from tf2_ros import TransformBroadcaster
 
@@ -33,6 +34,7 @@ class SensorFaultNode(Node):
         sy = float(self.declare_parameter("start_y", 6.0).value)
         syaw = float(self.declare_parameter("start_yaw", 0.0).value)
 
+        self.pose_source = str(self.declare_parameter("pose_source", "amcl").value)
         self.wheel_slip = float(self.declare_parameter("wheel_slip", 0.0).value)
         self.imu_bias = float(self.declare_parameter("imu_bias", 0.0).value)
         self.pose_rate = float(self.declare_parameter("pose_rate", 5.0).value)
@@ -61,6 +63,13 @@ class SensorFaultNode(Node):
         self.create_subscription(Odometry, "/ground_truth/odom", self._on_gt, 50)
         self.create_subscription(Odometry, "/ekf/odom", self._on_ekf, 20)
 
+        amcl_qos = QoSProfile(
+            depth=10,
+            reliability=ReliabilityPolicy.RELIABLE,
+            durability=DurabilityPolicy.TRANSIENT_LOCAL,
+        )
+        self.create_subscription(PoseWithCovarianceStamped, "/amcl_pose", self._on_amcl, amcl_qos)
+
     def _on_ekf(self, msg: Odometry) -> None:
         p = msg.pose.pose.position
         self.ekf_pose = (p.x, p.y, yaw_from_q(msg.pose.pose.orientation))
@@ -76,6 +85,16 @@ class SensorFaultNode(Node):
         msg.twist.twist.linear.x = v
         msg.twist.twist.angular.z = w
         return msg
+
+    def _maybe_inject_spike(self, t_sec: float, px: float) -> float:
+        if self.spike_every <= 0.0:
+            return px
+        if self.next_spike_sec is None:
+            self.next_spike_sec = t_sec + self.spike_every
+        elif t_sec >= self.next_spike_sec:
+            px += self.spike_dist
+            self.next_spike_sec += self.spike_every
+        return px
 
     def _on_odom(self, msg: Odometry) -> None:
         stamp = msg.header.stamp
@@ -142,8 +161,25 @@ class SensorFaultNode(Node):
         out.angular_velocity_covariance[8] = 0.01
         self.imu_pub.publish(out)
 
+    def _on_amcl(self, msg: PoseWithCovarianceStamped) -> None:
+        if self.pose_source != "amcl":
+            return
+        stamp = msg.header.stamp
+        t_sec = stamp.sec + stamp.nanosec * 1e-9
+
+        out = PoseWithCovarianceStamped()
+        out.header = msg.header
+        out.header.frame_id = "map"
+        out.pose = msg.pose
+        out.pose.pose.position.x = self._maybe_inject_spike(t_sec, out.pose.pose.position.x)
+        # Floor covariance slightly so AMCL particle collapse cannot starve the Mahalanobis gate
+        out.pose.covariance[0] = max(out.pose.covariance[0], 0.005)
+        out.pose.covariance[7] = max(out.pose.covariance[7], 0.005)
+        out.pose.covariance[35] = max(out.pose.covariance[35], 0.003)
+        self.pose_pub.publish(out)
+
     def _on_gt(self, msg: Odometry) -> None:
-        if self.pose_rate <= 0.0:
+        if self.pose_source != "synthetic" or self.pose_rate <= 0.0:
             return
         stamp = msg.header.stamp
         t_sec = stamp.sec + stamp.nanosec * 1e-9
@@ -152,16 +188,9 @@ class SensorFaultNode(Node):
         self.last_pose_sec = t_sec
 
         p = msg.pose.pose.position
-        px = p.x + self.rng.gauss(0.0, self.pose_noise_xy)
+        px = self._maybe_inject_spike(t_sec, p.x + self.rng.gauss(0.0, self.pose_noise_xy))
         py = p.y + self.rng.gauss(0.0, self.pose_noise_xy)
         pyaw = wrap_angle(yaw_from_q(msg.pose.pose.orientation) + self.rng.gauss(0.0, self.pose_noise_yaw))
-
-        if self.spike_every > 0.0:
-            if self.next_spike_sec is None:
-                self.next_spike_sec = t_sec + self.spike_every
-            elif t_sec >= self.next_spike_sec:
-                px += self.spike_dist
-                self.next_spike_sec += self.spike_every
 
         out = PoseWithCovarianceStamped()
         out.header.stamp = stamp

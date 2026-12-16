@@ -61,13 +61,13 @@ class EkfNode : public rclcpp::Node {
     return rclcpp::Time(stamp, get_clock()->get_clock_type());
   }
 
-  bool predictTo(const rclcpp::Time& stamp) {
+  bool predictTo(const rclcpp::Time& stamp, bool allow_lag = false) {
     if (!initialized_) {
       return false;
     }
     const double dt = (stamp - last_stamp_).seconds();
     if (dt < 0.0) {
-      return false;
+      return allow_lag && (-dt <= 0.25);
     }
     ekf_.predict(dt);
     last_stamp_ = stamp;
@@ -121,7 +121,7 @@ class EkfNode : public rclcpp::Node {
 
   void onPoseMeas(const geometry_msgs::msg::PoseWithCovarianceStamped& msg) {
     const auto stamp = resolveStamp(msg.header.stamp);
-    if (!predictTo(stamp)) {
+    if (!predictTo(stamp, true)) {
       return;
     }
     const auto& c = msg.pose.covariance;
@@ -138,7 +138,7 @@ class EkfNode : public rclcpp::Node {
       RCLCPP_WARN(get_logger(), "Rejected outlier pose (%.2f, %.2f) [total=%lu]",
                   x, y, ekf_.rejectedPoses());
     }
-    publishState(stamp);
+    publishState(last_stamp_);
   }
 
   void publishState(const rclcpp::Time& stamp) {

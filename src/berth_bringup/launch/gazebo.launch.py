@@ -34,6 +34,7 @@ def generate_launch_description():
             DeclareLaunchArgument("spike_every", default_value="0.0"),
             DeclareLaunchArgument("spike_dist", default_value="1.5"),
             DeclareLaunchArgument("pose_gate_sq", default_value="11.345"),
+            DeclareLaunchArgument("pose_source", default_value="amcl"),
             DeclareLaunchArgument(
                 "map", default_value=os.path.join(bringup_dir, "maps", "arena.yaml")
             ),
@@ -97,6 +98,7 @@ def generate_launch_description():
                         "imu_bias": flt("imu_bias"),
                         "spike_every": flt("spike_every"),
                         "spike_dist": flt("spike_dist"),
+                        "pose_source": LaunchConfiguration("pose_source"),
                     }
                 ],
                 output="screen",
@@ -116,11 +118,31 @@ def generate_launch_description():
                 output="screen",
             ),
             Node(
+                package="nav2_amcl",
+                executable="amcl",
+                name="amcl",
+                parameters=[
+                    LaunchConfiguration("params_file"),
+                    {
+                        "use_sim_time": True,
+                        "tf_broadcast": False,
+                        "set_initial_pose": True,
+                        "initial_pose": {
+                            "x": flt("start_x"),
+                            "y": flt("start_y"),
+                            "z": 0.0,
+                            "yaw": flt("start_yaw"),
+                        },
+                    },
+                ],
+                output="screen",
+            ),
+            Node(
                 package="nav2_lifecycle_manager",
                 executable="lifecycle_manager",
                 name="lifecycle_manager_map",
                 parameters=[
-                    {"use_sim_time": True, "autostart": True, "node_names": ["map_server"]}
+                    {"use_sim_time": True, "autostart": True, "node_names": ["map_server", "amcl"]}
                 ],
                 output="screen",
             ),
