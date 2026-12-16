@@ -1,6 +1,6 @@
 # berth
 
-[![CI](https://github.com/Luckyroom8192/berth/actions/workflows/ci.yml/badge.svg?branch=berth_ga)](https://github.com/<Luckyroom8192/berth>/actions/workflows/ci.yml)
+[![CI](https://github.com/Luckyroom8192/berth/actions/workflows/ci.yml/badge.svg?branch=berth_ga)](https://github.com/Luckyroom8192/berth/actions/workflows/ci.yml)
 
 Differential-drive autonomy stack built in **C++20** on **ROS 2 Jazzy** and **Nav2**, pairing pure Eigen estimation and OSQP-based LTV-MPC control libraries with BehaviorTree.CPP v4 fault recovery and a two-tier headless simulation pipeline.
 
