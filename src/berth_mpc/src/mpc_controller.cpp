@@ -256,7 +256,7 @@ geometry_msgs::msg::TwistStamped MpcController::computeVelocityCommands(
   const bool in_dock_xy =
       e_goal(0) >= -cfg.dock_max_undershoot &&
       e_goal(0) <= cfg.dock_max_overshoot &&
-      std::abs(e_goal(1)) <= cfg.dock_lateral_tol;
+      std::hypot(e_goal(0), e_goal(1)) <= 0.055;
 
   Control cmd{};
   if (docking_ && in_dock_xy) {
@@ -267,8 +267,8 @@ geometry_msgs::msg::TwistStamped MpcController::computeVelocityCommands(
   } else {
     double v_target = std::min(cfg.v_max, speed_limit_v_);
     if (docking_) {
-      const double scale = std::clamp(dist_to_goal / 0.25, 0.0, 1.0);
-      v_target = std::max(0.03, cfg.dock_v_max * scale);
+      const double scale = std::clamp(dist_to_goal / 0.15, 0.0, 1.0);
+      v_target = std::max(0.05, cfg.dock_v_max * scale);
     }
     const double backoff =
         docking_ ? std::max(0.0, 0.5 * (cfg.dock_max_undershoot - cfg.dock_max_overshoot)) : 0.0;
